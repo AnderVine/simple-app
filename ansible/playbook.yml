@@ -1,0 +1,26 @@
+---
+- name: Развернуть simple-app
+  hosts: webservers
+  become: true
+
+  vars:
+    app_port: 5000
+    docker_image: simple-app:latest
+    app_dir: /opt/simple-app
+    app_user: "{{ ansible_user | default('ubuntu') }}"
+
+  roles:
+    - role: docker
+    - role: app
+
+  handlers:
+    - name: restart docker
+      ansible.builtin.systemd:
+        name: docker
+        state: restarted
+
+    - name: restart app
+      ansible.builtin.command:
+        cmd: docker compose restart
+        chdir: "{{ app_dir }}"
+      changed_when: true

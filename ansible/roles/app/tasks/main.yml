@@ -1,0 +1,67 @@
+---
+- name: Создать директорию приложения
+  ansible.builtin.file:
+    path: "{{ app_dir }}"
+    state: directory
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: "0755"
+
+- name: Скопировать исходники приложения
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../app/"
+    dest: "{{ app_dir }}/app/"
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: "0644"
+    directory_mode: "0755"
+  notify: restart app
+
+- name: Скопировать Dockerfile
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../Dockerfile"
+    dest: "{{ app_dir }}/Dockerfile"
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: "0644"
+  notify: restart app
+
+- name: Скопировать .dockerignore
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../.dockerignore"
+    dest: "{{ app_dir }}/.dockerignore"
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: "0644"
+
+- name: Развернуть docker-compose.yml из шаблона
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ app_dir }}/docker-compose.yml"
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: "0644"
+  notify: restart app
+
+- name: Собрать и запустить контейнер
+  ansible.builtin.command:
+    cmd: docker compose up -d --build
+    chdir: "{{ app_dir }}"
+  register: compose_up
+  changed_when: "'Started' in compose_up.stderr or 'Creating' in compose_up.stderr or 'Recreated' in compose_up.stderr"
+
+- name: Убедиться, что контейнер запущен
+  ansible.builtin.command:
+    cmd: docker ps --filter "name=simple-app" --filter "status=running" --format "{{ '{{' }}.Names{{ '}}' }}"
+  register: running_container
+  changed_when: false
+  failed_when: "'simple-app' not in running_container.stdout"
+
+- name: Проверить health endpoint
+  ansible.builtin.uri:
+    url: "http://localhost:{{ app_port }}/health"
+    status_code: 200
+  register: health_check
+  retries: 10
+  delay: 3
+  until: health_check.status == 200
